@@ -1,15 +1,14 @@
-// user.watch.js v1.1.0
+// user.watch.js v1.2.0
 // 影片目录 + 点播：目录来自你自己的服务，点播走云端转存。
 // 服务地址不在文件里写死，装好后在模块设置里的“服务地址”自己填一次
 // （你的 Worker 地址）；填好打开一次列表，地址就记住了，详情页直接用。
-// v1.1.0（2026-12-02）：
-//  - 失败占位卡：/stream 没给流时，简介最前面写清状态 + 下一步，不再只剩
-//    “未加载到相关资源”；播放资源失败时直接抛同一张卡。服务端同步升到 v1.1.0
-//    （统一错误码：DOWNLOADING/NO_MAGNET/PIKPAK_AUTH/PIKPAK_ERROR，带 nextStep）。
-//  - 魔法词诊断：搜索框输“检测”（或“诊断”“访问检测”）就返回一张健康卡——
-//    Worker 版本、PikPak 登录状态、库索引数量和更新时间、封面索引数，点卡片进
-//    详情看同一份。服务端 v1.1.0（/health 加诊断字段；流名带媒体标签）。
-// v1.0.0（2026-12-01）：
+// v1.2.0（2026-12-02）：
+//  - 模特作品页改走官网模特页：/catalog?model=<slug> 现在返回该模特的
+//    全部作品（官网每条记录自带真实模特 id，不受最近 100 期窗口限制）。
+//    Mila Azul 在站里叫 Milla，她有 74 部（2016–2024）。
+//  - 新增“模特”分区：官网 654 人目录（人气排序，头像 + 国家 + 年份），
+//    点人进她的全部作品页。
+//  - 诊断卡多报一行模特索引数。
 //  - 4 个分区拆成 4 个独立的列表模块（最新更新 / 评分最高 / 影片 / 写真），
 //    各有自己的 functionName，底层共用一个 loadSection。不要把分区做成
 //    enumeration 参数，客户端不会把下拉显示成单独的栏。
@@ -27,7 +26,7 @@
 var WidgetMetadata = {
   id: "user.watch",
   title: "Watch",
-  version: "1.1.1",
+  version: "1.2.0",
   requiredVersion: "0.0.7",
   description: "影片目录 + 点播",
   globalParams: [
@@ -54,6 +53,12 @@ var WidgetMetadata = {
     },
     {
       id: "galleries", title: "写真", functionName: "loadGalleries", cacheDuration: 21600,
+      params: [
+        { name: "page", title: "页码", type: "page" },
+      ],
+    },
+    {
+      id: "models", title: "模特", functionName: "loadModels", cacheDuration: 86400,
       params: [
         { name: "page", title: "页码", type: "page" },
       ],
@@ -135,6 +140,27 @@ async function loadGalleries(params) {
   return loadSection(params, "galleries");
 }
 
+// 模特目录（v1.2.0）：官网 654 人，人气排序，20 人一页；点人进她的作品页。
+async function loadModels(params) {
+  var b = base(params);
+  try { Widget.storage.set("serviceBase", b); } catch (e) {}
+  var page = parseInt(params.page || "1", 10);
+  if (isNaN(page) || page < 1) page = 1;
+  var d = await getJson(b + "/models?sort=popular&page=" + page);
+  if (!Array.isArray(d.items)) throw new Error("服务没给模特目录");
+  if (!d.items.length) throw new Error("模特目录下暂无内容");
+  return d.items.map(function (m) {
+    var sub = (m.country || "") + (m.year ? " · " + m.year : "")
+      + (m.maxDate ? " · 最近 " + m.maxDate : "");
+    return {
+      id: "model:" + m.slug, type: "person", mediaType: "person",
+      link: "model:" + m.slug, title: m.name || m.slug, name: m.name || m.slug,
+      subtitle: sub, description: sub,
+      avatar: m.avatar || "", avatarUrl: m.avatar || "", posterPath: m.avatar || "",
+    };
+  });
+}
+
 // 失败占位卡（v1.1.0，抄 Catpaw 的做法）：/stream 没给流的时候，
 // 不留空白“未加载到相关资源”，而是在简介最前面写清状态 + 下一步。
 // 旧服务没给 code/message/nextStep 时用本地文案兜底。
@@ -166,10 +192,12 @@ function diagCard(h) {
       + " " + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0") + "）";
   }
   var posters = (typeof h.posters === "number") ? h.posters + " 张" : "未知";
+  var models = (h.models && typeof h.models.count === "number") ? h.models.count + " 人" : "未知";
   var lines = "版本：" + (h.version || "?")
     + "\nPikPak 登录：" + pik
     + "\n库索引：" + libCount + upd
-    + "\n封面索引：" + posters;
+    + "\n封面索引：" + posters
+    + "\n模特索引：" + models;
   return {
     id: "diag:health", type: "url", link: "diag:health",
     title: "服务状态" + (h.pikpak === "ok" ? " · 正常" : " · 有问题"),
@@ -277,7 +305,7 @@ async function loadModelPage(b, link) {
   if (isNaN(page) || page < 1) page = 1;
   var d = await getJson(b + "/catalog?model=" + encodeURIComponent(slug) + "&page=" + page);
   if (!Array.isArray(d.items) || !d.items.length) throw new Error("这个模特还没有作品");
-  var mName = (d.items[0] && (d.items[0].modelName || d.items[0].model)) || slug;
+  var mName = d.modelName || (d.items[0] && (d.items[0].modelName || d.items[0].model)) || slug;
   var total = d.total || d.items.length;
   var pages = Math.max(1, Math.ceil(total / 20));
   var kids = d.items.map(toItem);
