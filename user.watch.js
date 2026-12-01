@@ -1,7 +1,11 @@
-// user.watch.js v1.2.0
+// user.watch.js v1.2.1
 // 影片目录 + 点播：目录来自你自己的服务，点播走云端转存。
 // 服务地址不在文件里写死，装好后在模块设置里的“服务地址”自己填一次
 // （你的 Worker 地址）；填好打开一次列表，地址就记住了，详情页直接用。
+// v1.2.1（2026-12-02）：
+//  - 写真不触发下载：/stream 对 gallery 只查库（库里有花絮视频就直接播），
+//    没有就不搜磁力、不往 PikPak 里加，回 NO_VIDEO；详情页也不再给写真
+//    挂“正在转存”的状态卡。影片不受影响。
 // v1.2.0（2026-12-02）：
 //  - 模特作品页改走官网模特页：/catalog?model=<slug> 现在返回该模特的
 //    全部作品（官网每条记录自带真实模特 id，不受最近 100 期窗口限制）。
@@ -26,7 +30,7 @@
 var WidgetMetadata = {
   id: "user.watch",
   title: "Watch",
-  version: "1.2.0",
+  version: "1.2.1",
   requiredVersion: "0.0.7",
   description: "影片目录 + 点播",
   globalParams: [
@@ -259,7 +263,8 @@ async function loadDetail(link) {
       if (u.charAt(0) === "/") u = b + u;
       item.videoUrl = freshPlayUrl(u);
       if (s.streams[0].name) item.subtitle = (item.subtitle ? item.subtitle + " · " : "") + s.streams[0].name;
-    } else if (s.status) {
+    } else if (s.status && s.code !== "NO_VIDEO") {
+      // 写真没有视频流不是故障，不在简介前面挂状态卡，写真页只显示写真本身。
       item.description = statusCard(s) + (item.description ? "\n" + item.description : "");
     }
   } catch (e) {
