@@ -1,7 +1,14 @@
-// user.watch.js v1.3.0
+// user.watch.js v1.3.1
 // 影片目录 + 点播：目录来自你自己的服务，点播走云端转存。
 // 服务地址不在文件里写死，装好后在模块设置里的“服务地址”自己填一次
 // （你的 Worker 地址）；填好打开一次列表，地址就记住了，详情页直接用。
+// v1.3.1（2026-12-02）：
+//  - loadResource 只认自家编号（w:）：Rex 开详情页会问遍所有已装流模块，
+//    别家链接进来直接拒，不问 Worker、不触发任何下载。抄 comet-lite v1.1.2。
+//  - 修点模特点进错页：peoples 项补 link: "model:<slug>"；loadDetail 再兜底
+//    裸模特名（不含 : 和 / 的裸词先按模特名查目录，查到就按模特页回）。
+//    “团队”栏标题是 Rex 固定的（指南里只有 genreTitle，没有 peoples 标题
+//    字段），模块改不了。
 // v1.3.0（2026-12-02）：详情只看，点播放才下载。
 //  - loadDetail 再也不调无 peek 的 /stream：只调 /scene + /stream?peek=1
 //    （只读，只查库）。ready 才挂 videoUrl；没 ready 就不挂、不在简介前
@@ -43,7 +50,7 @@
 var WidgetMetadata = {
   id: "user.watch",
   title: "Watch",
-  version: "1.3.0",
+  version: "1.3.1",
   requiredVersion: "0.0.7",
   description: "影片目录 + 点播",
   globalParams: [
@@ -275,6 +282,19 @@ async function loadDetail(link) {
   if (link.indexOf("model:") === 0) {
     return await loadModelPage(b, link);
   }
+  // 裸模特名兜底：Rex 点 peoples 时可能只传裸 slug/名字（不带 model: 前缀）；
+  // 这种链接没有 w: 前缀，/scene 只会回骨架。先按模特名查一次目录，查到
+  // 作品就按模特页回；查不到再走 /scene（行为与原来一致）。只有不含 : 和 /
+  // 的非空裸词才走这里，正常 w: 链接和 model: 链接不受影响。
+  var bare = String(link || "").trim();
+  if (bare && bare.indexOf(":") < 0 && bare.indexOf("/") < 0) {
+    try {
+      var mTry = await getJson(b + "/catalog?model=" + encodeURIComponent(bare.toLowerCase()) + "&page=1");
+      if (mTry && Array.isArray(mTry.items) && mTry.items.length) {
+        return await loadModelPage(b, "model:" + bare.toLowerCase());
+      }
+    } catch (e) { /* 查不到就继续走 /scene */ }
+  }
   var d = await getJson(b + "/scene?u=" + encodeURIComponent(link));
   var isFilm = String(d.kind || "") === "movie";
   var dur = String(d.duration || "").replace(/张照片$/, "张");
@@ -306,7 +326,8 @@ async function loadDetail(link) {
   var mSlug0 = String(d.model || "").trim().toLowerCase();
   if (mSlug0) {
     item.peoples = [{
-      id: "model:" + mSlug0, title: d.modelName || d.model || mSlug0,
+      id: "model:" + mSlug0, link: "model:" + mSlug0,
+      title: d.modelName || d.model || mSlug0,
       avatar: d.poster || "", role: "模特",
     }];
   }
@@ -382,6 +403,10 @@ async function loadResource(params) {
   var b = base(params);
   var link = String(params.link || params.id || "");
   if (!link) throw new Error("没有影片地址");
+  // 只认自家编号：Rex 开详情页会问遍所有已装流模块，别家链接进来直接拒，
+  // 不问 Worker、不触发任何下载。2026-12-02 串台：X 曾拿 w: 链接去问 X
+  // Worker 并下了 I'm Filming Myself For You；修法抄 comet-lite v1.1.2。
+  if (link.indexOf("w:") !== 0) throw new Error("这部不是 Watch 的影片，Watch 找不到流");
   // 把服务地址记下来给 loadDetail 用（它收不到 params）
   try { Widget.storage.set("serviceBase", b); } catch (e) {}
   var url = b + "/stream?u=" + encodeURIComponent(link);
