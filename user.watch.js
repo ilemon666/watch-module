@@ -1,7 +1,20 @@
-// user.watch.js v1.2.1
+// user.watch.js v1.3.0
 // 影片目录 + 点播：目录来自你自己的服务，点播走云端转存。
 // 服务地址不在文件里写死，装好后在模块设置里的“服务地址”自己填一次
 // （你的 Worker 地址）；填好打开一次列表，地址就记住了，详情页直接用。
+// v1.3.0（2026-12-02）：详情只看，点播放才下载。
+//  - loadDetail 再也不调无 peek 的 /stream：只调 /scene + /stream?peek=1
+//    （只读，只查库）。ready 才挂 videoUrl；没 ready 就不挂、不在简介前
+//    面挂状态卡，简介只放官网 description，影片另加一行静态提示“点播放
+//    开始转存，约 2–5 分钟后可播”。播放只走 loadResource（调写路径 /stream）。
+//  - 详情 UI：模特不再放进 relatedItems（Rex 会把它渲染成“暂无评分”），
+//    改放 peoples；tags 做成 genreItems（原样全上，不过滤）；subtitle 改成
+//    “模特 · MM-DD · 时长 · 类型”，日期不写年份；description 不再拼状态卡；
+//    评分不填（/scene 给的是 0–1 小数如 0.9669，量纲没法证实是 10 分制，
+//    不瞎填 9.7）；backdropPaths 只用 /scene 给的 stills（写真 8 张实测
+//    直链，影片没有就不加，不编地址）。
+//  - 列表 toItem：subtitle 缩短成“模特 · MM-DD”防截断；description 不再
+//    复制 subtitle，改放类型（“影片 · 19:17”或“写真 · 107 张”）。
 // v1.2.1（2026-12-02）：
 //  - 写真不触发下载：/stream 对 gallery 只查库（库里有花絮视频就直接播），
 //    没有就不搜磁力、不往 PikPak 里加，回 NO_VIDEO；详情页也不再给写真
@@ -30,7 +43,7 @@
 var WidgetMetadata = {
   id: "user.watch",
   title: "Watch",
-  version: "1.2.1",
+  version: "1.3.0",
   requiredVersion: "0.0.7",
   description: "影片目录 + 点播",
   globalParams: [
@@ -93,12 +106,30 @@ function freshPlayUrl(u) {
   var sep = u.indexOf("?") >= 0 ? "&" : "?";
   return u + sep + "t=" + Date.now();
 }
+// 日期缩短防截断：2026-11-21 → 11-21（年份在详情页 releaseDate 里还有）。
+function shortDate(d) {
+  var s = String(d || "");
+  var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+  return m ? m[2] + "-" + m[3] : s;
+}
+// 类型文案：影片 → "影片 · 19:17"，写真 → "写真 · 107 张"。
+// /catalog 给的 duration 影片是 "19:17"，写真是 "107 张"；/scene 给的
+// duration 写真是 "107 张照片"，这里把多余的“照片”去掉，统一成“107 张”。
+function kindLabel(c) {
+  var kind = String(c.kind || "");
+  var dur = String(c.duration || "").replace(/张照片$/, "张");
+  if (kind === "movie") return "影片" + (dur ? " · " + dur : "");
+  if (kind === "gallery") return "写真" + (dur ? " · " + dur : "");
+  return dur;
+}
 function toItem(c) {
-  var sub = (c.modelName || c.model || "") + (c.date ? " · " + c.date : "") + (c.duration ? " · " + c.duration : "");
+  // v1.3.0：subtitle 缩短成“模特 · MM-DD”防截断（截图里 "2026-12-…" 就是
+  // 被完整日期撑断的）；description 不再复制 subtitle，改放类型。
+  var sub = (c.modelName || c.model || "") + (c.date ? " · " + shortDate(c.date) : "");
   return {
     id: c.id, type: "url", link: c.url || c.id,
     title: c.title || "",
-    subtitle: sub, description: sub,
+    subtitle: sub, description: kindLabel(c),
     posterPath: c.poster || "",
     releaseDate: c.date || "",
   };
@@ -245,58 +276,73 @@ async function loadDetail(link) {
     return await loadModelPage(b, link);
   }
   var d = await getJson(b + "/scene?u=" + encodeURIComponent(link));
+  var isFilm = String(d.kind || "") === "movie";
+  var dur = String(d.duration || "").replace(/张照片$/, "张");
   var item = {
     id: d.id || link, type: "url", link: d.url || link,
     title: d.title || "",
-    subtitle: (d.modelName || d.model || "") + (d.date ? " · " + d.date : "") + (d.duration ? " · " + d.duration : ""),
+    subtitle: (d.modelName || d.model || "")
+      + (d.date ? " · " + shortDate(d.date) : "")
+      + (dur ? " · " + dur : "")
+      + (isFilm ? " · 影片" : " · 写真"),
     description: d.description || "",
     posterPath: d.poster || "",
+    backdropPath: d.poster || "",
     releaseDate: d.date || "",
   };
-  // 详情页就是播放入口：查一下这部在云端好了没。好了就把直链挂成 videoUrl，
-  // 播放器会直接给播放键；还没好就把状态写进简介，重新打开本页时会再查。
-  // 注意：打开详情页会触发新片的转存（和第一次点播放是一回事）。
+  // tags 做成 genreItems（原样全上，不过滤）；没有 tags 就不填。
+  if (Array.isArray(d.tags) && d.tags.length) {
+    item.genreItems = d.tags.map(function (t) {
+      return { id: String(t), title: String(t) };
+    });
+  }
+  // 剧照组：只用 /scene 给的 stills（写真 8 张实测直链）；影片没有 stills
+  // 就不加 backdropPaths，不编地址。backdropPath 仍用封面。
+  if (Array.isArray(d.stills) && d.stills.length) {
+    item.backdropPaths = d.stills.slice(0, 8);
+  }
+  // 模特放 peoples，不放 relatedItems——放 relatedItems 会被 Rex 渲染成
+  // “暂无评分”的人物卡，作品数被盖住（截图证据）。avatar 用封面。
+  var mSlug0 = String(d.model || "").trim().toLowerCase();
+  if (mSlug0) {
+    item.peoples = [{
+      id: "model:" + mSlug0, title: d.modelName || d.model || mSlug0,
+      avatar: d.poster || "", role: "模特",
+    }];
+  }
+  // v1.3.0 详情只看不下：只调只读 peek 看这部在云端好了没，绝不调无 peek 的
+  // /stream（那会触发新片转存）。ready 才挂 videoUrl；没 ready 就不挂，
+  // 简介也不挂状态卡——影片只在简介末尾加一行静态提示（不是状态查询结果）。
+  // peek 查不到也不影响详情页本身（try 包住，什么都不写）。
   try {
-    var s = await getJson(b + "/stream?u=" + encodeURIComponent(link));
+    var s = await getJson(b + "/stream?u=" + encodeURIComponent(link) + "&peek=1");
     if (s.status === "ready" && Array.isArray(s.streams) && s.streams.length) {
       var u = String(s.streams[0].url || "");
       if (u.charAt(0) === "/") u = b + u;
       item.videoUrl = freshPlayUrl(u);
-      if (s.streams[0].name) item.subtitle = (item.subtitle ? item.subtitle + " · " : "") + s.streams[0].name;
-    } else if (s.status && s.code !== "NO_VIDEO") {
-      // 写真没有视频流不是故障，不在简介前面挂状态卡，写真页只显示写真本身。
-      item.description = statusCard(s) + (item.description ? "\n" + item.description : "");
+      if (s.streams[0].name) item.subtitle = item.subtitle + " · " + s.streams[0].name;
+    } else if (isFilm) {
+      item.description = (item.description ? item.description + "\n" : "")
+        + "点播放开始转存，约 2–5 分钟后可播。";
     }
-  } catch (e) {
-    // 流状态查不到也写进简介，不留空白；播放键等下次打开时再试。
-    item.description = "状态：暂时查不到这部的流状态。\n下一步：" + (e && e.message ? String(e.message) : "重新打开本页再试一次。")
-      + (item.description ? "\n" + item.description : "");
-  }
-  // 模特入口（v1.1.1）：详情页下面挂模特卡 + 她别的作品。点模特卡进她的全部作品。
+  } catch (e) { /* peek 查不到不影响详情页，播放时再由 loadResource 查 */ }
+  // 相似作品：只放她别的作品，不再把模特卡放进 relatedItems。
   // 查不到也不影响详情页本身（try 包住）。
   try {
     var mSlug = String(d.model || "").trim().toLowerCase();
     if (mSlug) {
       var mCat = await getJson(b + "/catalog?model=" + encodeURIComponent(mSlug) + "&page=1");
       if (mCat && Array.isArray(mCat.items) && mCat.items.length) {
-        var mTotal = mCat.total || mCat.items.length;
-        var mName = (mCat.items[0] && (mCat.items[0].modelName || mCat.items[0].model)) || d.modelName || mSlug;
-        var person = {
-          id: "model:" + mSlug, type: "person", mediaType: "person",
-          link: "model:" + mSlug, title: mName, name: mName,
-          subtitle: "全部作品 · " + mTotal + " 部",
-          avatar: d.poster || "", avatarUrl: d.poster || "", posterPath: d.poster || "",
-        };
-        var rel = [person];
-        for (var ri = 0; ri < mCat.items.length && rel.length < 10; ri++) {
+        var rel = [];
+        for (var ri = 0; ri < mCat.items.length && rel.length < 9; ri++) {
           var rc = mCat.items[ri];
           if (String(rc.url || rc.id || "") === String(d.url || link)) continue;
           rel.push(toItem(rc));
         }
-        item.relatedItems = rel;
+        if (rel.length) item.relatedItems = rel;
       }
     }
-  } catch (e) { /* 模特栏失败不影响详情页 */ }
+  } catch (e) { /* 相似作品失败不影响详情页 */ }
   return item;
 }
 
