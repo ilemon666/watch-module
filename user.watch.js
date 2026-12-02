@@ -1,7 +1,17 @@
-// user.watch.js v1.3.2
+// user.watch.js v1.3.3
 // 影片目录 + 点播：目录来自你自己的服务，点播走云端转存。
 // 服务地址不在文件里写死，装好后在模块设置里的“服务地址”自己填一次
 // （你的 Worker 地址）；填好打开一次列表，地址就记住了，详情页直接用。
+// v1.3.3（2026-12-02）：
+//  - 回滚 v1.3.2 的占位流卡：真机证实 Rex 的资源区不渲染 url:"" 的流卡，
+//    没下过的片还是显示“暂无可用资源”，占位卡等于没加。按用户的话，修不
+//    好的就恢复成以前那版：loadResource 非 ready 恢复 v1.3.1 的 throw。
+//    模特分区 type:"url" 的修法和简介里的实时状态保留——这两处真机证实
+//    能用，不是一回事。占位流卡函数整个删掉。
+//  - loadResource 的 cacheDuration 从 60 秒改成 10 秒：Purple Helper
+//    18:22:36 打开页就开始转存、3 秒就下完了，但页面已经按“下载中”加载
+//    完、Rex 又缓存了 60 秒，重进还显示旧状态。改成 10 秒后重进就是新的，
+//    下完重进就有播放键。
 // v1.3.2（2026-12-02）：
 //  - 模特分区条目 type 由 "person" 改成 "url"：17:41 真机实测，点 Milla
 //    进的是 Rex 自带人物页（只用条目自身的标题/简介/头像渲染），根本不调
@@ -18,6 +28,7 @@
 //    是 Catpaw 已解密文件里的原样做法）。没下过的片打开详情页时转存
 //    其实已经开始了，以前界面上只显示 Rex 自带的“未加载到相关资源”，
 //    现在显示“正在转存 · 约 2–5 分钟后可播”。
+//    （v1.3.3 已回滚：真机证实 Rex 不渲染空 url 的流卡，占位卡没用。）
 //  - 详情页简介里的转存提示改成 peek 到的实时状态，不再写静态假话：
 //    以前写“点播放开始转存”——没 ready 时根本没有播放键可点，转存是
 //    打开详情页时 Rex 调 loadResource 触发的。现在按 peek 状态写实话。
@@ -71,7 +82,7 @@
 var WidgetMetadata = {
   id: "user.watch",
   title: "Watch",
-  version: "1.3.2",
+  version: "1.3.3",
   requiredVersion: "0.0.7",
   description: "影片目录 + 点播",
   globalParams: [
@@ -108,7 +119,7 @@ var WidgetMetadata = {
         { name: "page", title: "页码", type: "page" },
       ],
     },
-    { id: "loadResource", title: "播放资源", functionName: "loadResource", type: "stream", cacheDuration: 60 },
+    { id: "loadResource", title: "播放资源", functionName: "loadResource", type: "stream", cacheDuration: 10 },
   ],
   search: {
     id: "search", title: "搜索", functionName: "search",
@@ -259,34 +270,6 @@ function detailHint(s) {
     return "状态：还没开始转存。\n下一步：打开本页时已开始转存，约 2–5 分钟后重新打开本页就播。";
   }
   return statusCard(s);
-}
-
-// 占位流卡（v1.3.2，抄 Catpaw）：loadResource 非 ready 时不抛错，返回一条带
-// 原因+下一步的卡片，Rex 的资源区就显示它，而不是自带的“未加载到相关资源”。
-// url 留空 ""——Catpaw 已解密文件里的原样做法（{name, description, url:""}），
-// 这张卡点不了播，只当状态卡看。没下过的片打开详情页时转存已经开始了，
-// 卡片按实际行为写，不写“点播放开始转存”。
-function placeholderCard(s) {
-  var st = String((s && s.status) || "");
-  var code = String((s && s.code) || "");
-  if (st === "downloading") {
-    return { name: "正在转存 · 约 2–5 分钟后可播", url: "",
-      description: "状态：正在转存云端，打开本页时已开始。\n下一步：约 2–5 分钟后重新打开本页就播。" };
-  }
-  if (st === "not_started") {
-    return { name: "还没开始转存", url: "",
-      description: "状态：还没开始转存。\n下一步：打开本页时已开始转存，约 2–5 分钟后重新打开本页就播。" };
-  }
-  if (st === "not_found" && code === "NO_VIDEO") {
-    return { name: "这是写真，没有视频", url: "", description: statusCard(s) };
-  }
-  if (st === "not_found") {
-    return { name: "没找到磁力", url: "", description: statusCard(s) };
-  }
-  if (st === "error") {
-    return { name: "服务出错了", url: "", description: statusCard(s) };
-  }
-  return { name: "暂时没有可播的流", url: "", description: statusCard(s) };
 }
 
 // 诊断卡（v1.1.0）：把 /health 的 JSON 翻译成一眼能看懂的卡片。
@@ -491,7 +474,8 @@ async function loadResource(params) {
       };
     });
   }
-  // 非 ready 不抛错（v1.3.2）：返回占位流卡，Rex 资源区显示状态+下一步，
-  // 而不是自带的“未加载到相关资源”。url 留空是 Catpaw 的原样做法。
-  return [placeholderCard(d)];
+  // 非 ready 恢复 v1.3.1 的 throw（v1.3.2 的占位流卡已回滚：Rex 不渲染
+  // url:"" 的流卡，没下过的片还是显示“暂无可用资源”，占位卡等于没加）。
+  if (d.status) throw new Error(statusCard(d));
+  throw new Error("服务没给出流。");
 }
