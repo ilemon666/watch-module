@@ -1,12 +1,33 @@
-// user.watch.js v1.3.1
+// user.watch.js v1.3.2
 // 影片目录 + 点播：目录来自你自己的服务，点播走云端转存。
 // 服务地址不在文件里写死，装好后在模块设置里的“服务地址”自己填一次
 // （你的 Worker 地址）；填好打开一次列表，地址就记住了，详情页直接用。
+// v1.3.2（2026-12-02）：
+//  - 模特分区条目 type 由 "person" 改成 "url"：17:41 真机实测，点 Milla
+//    进的是 Rex 自带人物页（只用条目自身的标题/简介/头像渲染），根本不调
+//    loadDetail，还会调 loadResource 传 "model:milla"（守卫正确拒绝，
+//    所以人物页上显示“未加载到相关资源”）。人物页是音乐模块的功能，
+//    视频模块没有这个入口。改成 url 卡后点下去明确走 loadDetail，
+//    loadModelPage 回 albumList+childItems——做法和官方音乐 demo 的
+//    albumList 卡一模一样（demo:albums:coast 那张卡）。
+//    团队（peoples）那一行改不了：指南里 peoples 只有 {id,title,avatar,
+//    role}，点下去同样是 Rex 自带人物页，模块够不着；和“团队”标题改不
+//    了是一回事。模特作品入口改走“模特”分区。
+//  - loadResource 非 ready 不再 throw，返回一条占位流卡（抄 Catpaw：
+//    全部线路失败时不抛错，返回带原因+下一步的卡片；url 留空 ""，
+//    是 Catpaw 已解密文件里的原样做法）。没下过的片打开详情页时转存
+//    其实已经开始了，以前界面上只显示 Rex 自带的“未加载到相关资源”，
+//    现在显示“正在转存 · 约 2–5 分钟后可播”。
+//  - 详情页简介里的转存提示改成 peek 到的实时状态，不再写静态假话：
+//    以前写“点播放开始转存”——没 ready 时根本没有播放键可点，转存是
+//    打开详情页时 Rex 调 loadResource 触发的。现在按 peek 状态写实话。
 // v1.3.1（2026-12-02）：
 //  - loadResource 只认自家编号（w:）：Rex 开详情页会问遍所有已装流模块，
 //    别家链接进来直接拒，不问 Worker、不触发任何下载。抄 comet-lite v1.1.2。
 //  - 修点模特点进错页：peoples 项补 link: "model:<slug>"；loadDetail 再兜底
 //    裸模特名（不含 : 和 / 的裸词先按模特名查目录，查到就按模特页回）。
+//    （v1.3.2 订正：这两招在真机上都没用——peoples 点下去不走 loadDetail；
+//    真正的修法是模特分区条目改 type:"url"。link 和裸词兜底留着，无害。）
 //    “团队”栏标题是 Rex 固定的（指南里只有 genreTitle，没有 peoples 标题
 //    字段），模块改不了。
 // v1.3.0（2026-12-02）：详情只看，点播放才下载。
@@ -50,7 +71,7 @@
 var WidgetMetadata = {
   id: "user.watch",
   title: "Watch",
-  version: "1.3.1",
+  version: "1.3.2",
   requiredVersion: "0.0.7",
   description: "影片目录 + 点播",
   globalParams: [
@@ -183,6 +204,10 @@ async function loadGalleries(params) {
 }
 
 // 模特目录（v1.2.0）：官网 654 人，人气排序，20 人一页；点人进她的作品页。
+// v1.3.2：条目 type 必须是 "url" 不能是 "person"——17:41 真机实测，
+// type:"person" 的条目点下去 Rex 直接开自带人物页（只用条目自身字段渲染），
+// 不调 loadDetail。改成 url 卡后点下去调 loadDetail("model:<slug>")，
+// 回 albumList+childItems（官方音乐 demo 的 albumList 卡就是这个做法）。
 async function loadModels(params) {
   var b = base(params);
   try { Widget.storage.set("serviceBase", b); } catch (e) {}
@@ -195,7 +220,7 @@ async function loadModels(params) {
     var sub = (m.country || "") + (m.year ? " · " + m.year : "")
       + (m.maxDate ? " · 最近 " + m.maxDate : "");
     return {
-      id: "model:" + m.slug, type: "person", mediaType: "person",
+      id: "model:" + m.slug, type: "url",
       link: "model:" + m.slug, title: m.name || m.slug, name: m.name || m.slug,
       subtitle: sub, description: sub,
       avatar: m.avatar || "", avatarUrl: m.avatar || "", posterPath: m.avatar || "",
@@ -220,6 +245,48 @@ function statusCard(s) {
     else if (s.status === "error") nextStep = "稍后再点一次。";
   }
   return "状态：" + (message || "未知状态。") + "\n下一步：" + (nextStep || "稍后再点一次。");
+}
+
+// 详情页简介里的转存提示（v1.3.2）：按 peek 到的实时状态写实话，不写静态假话。
+// 以前写“点播放开始转存”——没 ready 时根本没有播放键可点，转存是打开详情页时
+// Rex 调 loadResource 触发的。downloading / not_started 都按这个实际行为写。
+function detailHint(s) {
+  var st = String((s && s.status) || "");
+  if (st === "downloading") {
+    return "状态：正在转存云端，打开本页时已开始。\n下一步：约 2–5 分钟后重新打开本页就播。";
+  }
+  if (st === "not_started") {
+    return "状态：还没开始转存。\n下一步：打开本页时已开始转存，约 2–5 分钟后重新打开本页就播。";
+  }
+  return statusCard(s);
+}
+
+// 占位流卡（v1.3.2，抄 Catpaw）：loadResource 非 ready 时不抛错，返回一条带
+// 原因+下一步的卡片，Rex 的资源区就显示它，而不是自带的“未加载到相关资源”。
+// url 留空 ""——Catpaw 已解密文件里的原样做法（{name, description, url:""}），
+// 这张卡点不了播，只当状态卡看。没下过的片打开详情页时转存已经开始了，
+// 卡片按实际行为写，不写“点播放开始转存”。
+function placeholderCard(s) {
+  var st = String((s && s.status) || "");
+  var code = String((s && s.code) || "");
+  if (st === "downloading") {
+    return { name: "正在转存 · 约 2–5 分钟后可播", url: "",
+      description: "状态：正在转存云端，打开本页时已开始。\n下一步：约 2–5 分钟后重新打开本页就播。" };
+  }
+  if (st === "not_started") {
+    return { name: "还没开始转存", url: "",
+      description: "状态：还没开始转存。\n下一步：打开本页时已开始转存，约 2–5 分钟后重新打开本页就播。" };
+  }
+  if (st === "not_found" && code === "NO_VIDEO") {
+    return { name: "这是写真，没有视频", url: "", description: statusCard(s) };
+  }
+  if (st === "not_found") {
+    return { name: "没找到磁力", url: "", description: statusCard(s) };
+  }
+  if (st === "error") {
+    return { name: "服务出错了", url: "", description: statusCard(s) };
+  }
+  return { name: "暂时没有可播的流", url: "", description: statusCard(s) };
 }
 
 // 诊断卡（v1.1.0）：把 /health 的 JSON 翻译成一眼能看懂的卡片。
@@ -333,7 +400,8 @@ async function loadDetail(link) {
   }
   // v1.3.0 详情只看不下：只调只读 peek 看这部在云端好了没，绝不调无 peek 的
   // /stream（那会触发新片转存）。ready 才挂 videoUrl；没 ready 就不挂，
-  // 简介也不挂状态卡——影片只在简介末尾加一行静态提示（不是状态查询结果）。
+  // 影片在简介末尾加一行 peek 到的实时状态（v1.3.2：不写“点播放开始转存”，
+  // 没 ready 时根本没有播放键，转存是打开本页时 Rex 调 loadResource 触发的）。
   // peek 查不到也不影响详情页本身（try 包住，什么都不写）。
   try {
     var s = await getJson(b + "/stream?u=" + encodeURIComponent(link) + "&peek=1");
@@ -342,9 +410,9 @@ async function loadDetail(link) {
       if (u.charAt(0) === "/") u = b + u;
       item.videoUrl = freshPlayUrl(u);
       if (s.streams[0].name) item.subtitle = item.subtitle + " · " + s.streams[0].name;
-    } else if (isFilm) {
+    } else if (isFilm && s.status) {
       item.description = (item.description ? item.description + "\n" : "")
-        + "点播放开始转存，约 2–5 分钟后可播。";
+        + detailHint(s);
     }
   } catch (e) { /* peek 查不到不影响详情页，播放时再由 loadResource 查 */ }
   // 相似作品：只放她别的作品，不再把模特卡放进 relatedItems。
@@ -423,6 +491,7 @@ async function loadResource(params) {
       };
     });
   }
-  if (d.status) throw new Error(statusCard(d));
-  throw new Error("服务没给出流。");
+  // 非 ready 不抛错（v1.3.2）：返回占位流卡，Rex 资源区显示状态+下一步，
+  // 而不是自带的“未加载到相关资源”。url 留空是 Catpaw 的原样做法。
+  return [placeholderCard(d)];
 }
