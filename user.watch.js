@@ -41,6 +41,15 @@
 //    真正的修法是模特分区条目改 type:"url"。link 和裸词兜底留着，无害。）
 //    “团队”栏标题是 Rex 固定的（指南里只有 genreTitle，没有 peoples 标题
 //    字段），模块改不了。
+// v1.3.10（2026-12-03）：分类最前面加一张“<模特> 的全部作品”（他问能不能
+//   加到分类里）。点它走 loadDetail("model:<slug>") 回她的全部作品页。
+//   这条路跟 v1.3.8 的 relatedItems 卡不一样：分类导航是列表语境，Rex
+//   点分类是去打开一个列表页，所以 albumList 有机会正常渲染成列表；
+//   相关行那张卡失败，是因为 Rex 不接受从相关行点进来的 albumList，硬
+//   把它渲染成了一部视频的详情页。能不能成要真机验（指南没写清点分类时
+//   Rex 怎么调模块，只写了流派查询优先取 link、缺省取 id，所以 id 和
+//   link 都写成 model:<slug>，不管 Rex 传哪个都能进 loadModelPage）。
+//   没有 tags 时也照样加（分类栏只有这一张也行）。
 // v1.3.9（2026-12-03）：撤掉 v1.3.8 的“查看全部”卡。他实测点了卡，进的是
 //   一部视频的详情页（标题是模特名 Milla，内容是她第一部作品 Sexy Angel，
 //   13:20），不是她的作品列表。根因：Rex 不接受从 relatedItems 点进来的
@@ -103,7 +112,7 @@
 var WidgetMetadata = {
   id: "user.watch",
   title: "Watch",
-  version: "1.3.9",
+  version: "1.3.10",
   requiredVersion: "0.0.7",
   description: "影片目录 + 点播",
   globalParams: [
@@ -353,6 +362,15 @@ async function loadDetail(link) {
     item.genreItems = d.tags.map(function (t) {
       return { id: String(t), title: String(t) };
     });
+  }
+  // v1.3.10：分类最前面加一张“<模特> 的全部作品”，点它进她的作品页
+  // （见文件头注释：分类导航是列表语境，跟 relatedItems 卡那条路不一样）。
+  var gSlug = String(d.model || "").trim().toLowerCase();
+  if (gSlug) {
+    var gName = d.modelName || d.model || gSlug;
+    var gChip = { id: "model:" + gSlug, link: "model:" + gSlug, title: gName + " 的全部作品" };
+    if (Array.isArray(item.genreItems)) item.genreItems.unshift(gChip);
+    else item.genreItems = [gChip];
   }
   // 剧照组：只用 /scene 给的 stills（写真 8 张实测直链）；影片没有 stills
   // 就不加 backdropPaths，不编地址。backdropPath 仍用封面。
