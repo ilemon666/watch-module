@@ -41,6 +41,13 @@
 //    真正的修法是模特分区条目改 type:"url"。link 和裸词兜底留着，无害。）
 //    “团队”栏标题是 Rex 固定的（指南里只有 genreTitle，没有 peoples 标题
 //    字段），模块改不了。
+// v1.4.1（2026-12-03）：撤掉 v1.4.0 的分类入口。他实测点了“<模特> 的全部
+//   作品”不行（12:36）。注意：他原话是“恢复成1.3.8版本”，但 1.3.8 里有那张
+//   坏掉的「查看全部」卡（相关行点进去变视频详情页，就是他之前让我删掉的
+//   那张），所以不能直接恢复 1.3.8——这里是把分类入口删掉，回到没有卡、
+//   没有入口的干净状态（功能上等于 v1.3.9），版本号按规矩进到 1.4.1。
+//   分类入口和相关行卡都已证明在 Rex 里走不通：分类点进去也不认
+//   albumList（或根本不调模块）。以后看她全部作品就搜名字。
 // v1.4.0（2026-12-03）：分类最前面加一张“<模特> 的全部作品”（他问能不能
 //   加到分类里）。点它走 loadDetail("model:<slug>") 回她的全部作品页。
 //   这条路跟 v1.3.8 的 relatedItems 卡不一样：分类导航是列表语境，Rex
@@ -112,7 +119,7 @@
 var WidgetMetadata = {
   id: "user.watch",
   title: "Watch",
-  version: "1.4.0",
+  version: "1.4.1",
   requiredVersion: "0.0.7",
   description: "影片目录 + 点播",
   globalParams: [
@@ -358,19 +365,11 @@ async function loadDetail(link) {
     releaseDate: d.date || "",
   };
   // tags 做成 genreItems（原样全上，不过滤）；没有 tags 就不填。
+  // v1.4.1：v1.4.0 的分类入口已撤掉（实测不行），这里不再加模特入口。
   if (Array.isArray(d.tags) && d.tags.length) {
     item.genreItems = d.tags.map(function (t) {
       return { id: String(t), title: String(t) };
     });
-  }
-  // v1.4.0：分类最前面加一张“<模特> 的全部作品”，点它进她的作品页
-  // （见文件头注释：分类导航是列表语境，跟 relatedItems 卡那条路不一样）。
-  var gSlug = String(d.model || "").trim().toLowerCase();
-  if (gSlug) {
-    var gName = d.modelName || d.model || gSlug;
-    var gChip = { id: "model:" + gSlug, link: "model:" + gSlug, title: gName + " 的全部作品" };
-    if (Array.isArray(item.genreItems)) item.genreItems.unshift(gChip);
-    else item.genreItems = [gChip];
   }
   // 剧照组：只用 /scene 给的 stills（写真 8 张实测直链）；影片没有 stills
   // 就不加 backdropPaths，不编地址。backdropPath 仍用封面。
