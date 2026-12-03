@@ -41,6 +41,10 @@
 //    真正的修法是模特分区条目改 type:"url"。link 和裸词兜底留着，无害。）
 //    “团队”栏标题是 Rex 固定的（指南里只有 genreTitle，没有 peoples 标题
 //    字段），模块改不了。
+// v1.3.6（2026-12-03）：列表和详情的副标题都改回完整日期（带年份），他说
+//   “下面显示也都加上年份吧”——之前 v1.3.0 为防截断把日期缩成 MM-DD，现在
+//   改回“模特 · YYYY-MM-DD”。缩日期的那个函数删掉，不再用。
+// v1.3.5（2026-12-03）：三个影片分区都加年份筛选（period），跟 spade 一样。
 // v1.3.0（2026-12-02）：详情只看，点播放才下载。
 //  - loadDetail 再也不调无 peek 的 /stream：只调 /scene + /stream?peek=1
 //    （只读，只查库）。ready 才挂 videoUrl；没 ready 就不挂、不在简介前
@@ -82,7 +86,7 @@
 var WidgetMetadata = {
   id: "user.watch",
   title: "Watch",
-  version: "1.3.5",
+  version: "1.3.6",
   requiredVersion: "0.0.7",
   description: "影片目录 + 点播",
   globalParams: [
@@ -169,12 +173,6 @@ function freshPlayUrl(u) {
   var sep = u.indexOf("?") >= 0 ? "&" : "?";
   return u + sep + "t=" + Date.now();
 }
-// 日期缩短防截断：2026-11-21 → 11-21（年份在详情页 releaseDate 里还有）。
-function shortDate(d) {
-  var s = String(d || "");
-  var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
-  return m ? m[2] + "-" + m[3] : s;
-}
 // 类型文案：影片 → "影片 · 19:17"，写真 → "写真 · 107 张"。
 // /catalog 给的 duration 影片是 "19:17"，写真是 "107 张"；/scene 给的
 // duration 写真是 "107 张照片"，这里把多余的“照片”去掉，统一成“107 张”。
@@ -186,9 +184,9 @@ function kindLabel(c) {
   return dur;
 }
 function toItem(c) {
-  // v1.3.0：subtitle 缩短成“模特 · MM-DD”防截断（截图里 "2026-12-…" 就是
-  // 被完整日期撑断的）；description 不再复制 subtitle，改放类型。
-  var sub = (c.modelName || c.model || "") + (c.date ? " · " + shortDate(c.date) : "");
+  // v1.3.6：subtitle 改回完整日期“模特 · YYYY-MM-DD”（他说下面显示也要加
+  // 年份）；v1.3.0 曾缩成 MM-DD 防截断，现已恢复。description 放类型。
+  var sub = (c.modelName || c.model || "") + (c.date ? " · " + c.date : "");
   return {
     id: c.id, type: "url", link: c.url || c.id,
     title: c.title || "",
@@ -375,7 +373,7 @@ async function loadDetail(link) {
     id: d.id || link, type: "url", link: d.url || link,
     title: d.title || "",
     subtitle: (d.modelName || d.model || "")
-      + (d.date ? " · " + shortDate(d.date) : "")
+      + (d.date ? " · " + d.date : "")
       + (dur ? " · " + dur : "")
       + (isFilm ? " · 影片" : " · 写真"),
     description: d.description || "",
