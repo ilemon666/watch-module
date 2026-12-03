@@ -41,6 +41,13 @@
 //    真正的修法是模特分区条目改 type:"url"。link 和裸词兜底留着，无害。）
 //    “团队”栏标题是 Rex 固定的（指南里只有 genreTitle，没有 peoples 标题
 //    字段），模块改不了。
+// v1.4.2（2026-12-03）：分类最前面加一张模特名标签（她的名字本身就是一个
+//   “分类”）。他说做（12:42）。点她的名字会打开这个标签的影片列表 = 她
+//   全部作品——顺着 Rex 的分类导航机制来：点分类是按这个分类筛片。之前
+//   v1.4.0 的入口失败，是因为 "model:toree" 不是任何影片的分类，Rex
+//   找不到就退回全部影片；这次标签是她的名字，Rex 按名字搜片就能出她
+//   的作品（Worker v1.3.7 把搜索补全，点名字才能出全部，不止索引搜到
+//   的那几部）。标签放最前面，一进来就能点；没有模特的片不加。
 // v1.4.1（2026-12-03）：撤掉 v1.4.0 的分类入口。他实测点了“<模特> 的全部
 //   作品”不行（12:36）。注意：他原话是“恢复成1.3.8版本”，但 1.3.8 里有那张
 //   坏掉的「查看全部」卡（相关行点进去变视频详情页，就是他之前让我删掉的
@@ -119,7 +126,7 @@
 var WidgetMetadata = {
   id: "user.watch",
   title: "Watch",
-  version: "1.4.1",
+  version: "1.4.2",
   requiredVersion: "0.0.7",
   description: "影片目录 + 点播",
   globalParams: [
@@ -365,11 +372,18 @@ async function loadDetail(link) {
     releaseDate: d.date || "",
   };
   // tags 做成 genreItems（原样全上，不过滤）；没有 tags 就不填。
-  // v1.4.1：v1.4.0 的分类入口已撤掉（实测不行），这里不再加模特入口。
+  // v1.4.2：分类最前面加一张模特名标签（id 和 title 都是她的名字）。
+  // 点她的名字会打开这个标签的影片列表 = 她全部作品。
   if (Array.isArray(d.tags) && d.tags.length) {
     item.genreItems = d.tags.map(function (t) {
       return { id: String(t), title: String(t) };
     });
+  }
+  var mName = String(d.modelName || d.model || "").trim();
+  if (mName) {
+    var mTag = { id: mName, title: mName };
+    if (Array.isArray(item.genreItems)) item.genreItems.unshift(mTag);
+    else item.genreItems = [mTag];
   }
   // 剧照组：只用 /scene 给的 stills（写真 8 张实测直链）；影片没有 stills
   // 就不加 backdropPaths，不编地址。backdropPath 仍用封面。
