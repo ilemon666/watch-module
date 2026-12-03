@@ -41,6 +41,14 @@
 //    真正的修法是模特分区条目改 type:"url"。link 和裸词兜底留着，无害。）
 //    “团队”栏标题是 Rex 固定的（指南里只有 genreTitle，没有 peoples 标题
 //    字段），模块改不了。
+// v1.3.9（2026-12-03）：撤掉 v1.3.8 的“查看全部”卡。他实测点了卡，进的是
+//   一部视频的详情页（标题是模特名 Milla，内容是她第一部作品 Sexy Angel，
+//   13:20），不是她的作品列表。根因：Rex 不接受从 relatedItems 点进来的
+//   albumList——loadDetail 回的 albumList（标题=模特名，封面=第一部作品
+//   的封面）被 Rex 硬渲染成了一部视频的详情页。relatedItems 里只能放视频，
+//   放列表入口这条路在 Rex 里走不通（跟“团队”头像不走模块、相关行头右边
+//   没法加按钮一样，都是 Rex 自己的行为）。卡撤掉，相似作品回到只放她别的
+//   作品（最多 9 部）。Worker v1.3.6 的 avatar 字段留着，无害，以后用得上。
 // v1.3.8（2026-12-03）：详情页「相似作品」最前面加一张“查看全部”卡（他说
 //   放前面，一进来就能点）。点它走 loadDetail("model:<slug>")，回她的全部
 //   作品页（albumList），绕开点「团队」头像不走模块的那个老问题。封面用她
@@ -95,7 +103,7 @@
 var WidgetMetadata = {
   id: "user.watch",
   title: "Watch",
-  version: "1.3.8",
+  version: "1.3.9",
   requiredVersion: "0.0.7",
   description: "影片目录 + 点播",
   globalParams: [
@@ -378,22 +386,16 @@ async function loadDetail(link) {
         + detailHint(s);
     }
   } catch (e) { /* peek 查不到不影响详情页，播放时再由 loadResource 查 */ }
-  // 相似作品：最前面先放一张“查看全部”卡（v1.3.8，他说放前面），再放她
-  // 别的作品（最多 9 部）。点卡走 loadDetail("model:<slug>") 回她的全部
-  // 作品页。卡是 type:"url"，不是人物卡，不会被渲染成“暂无评分”。
+  // 相似作品：只放她别的作品（最多 9 部）。v1.3.8 的“查看全部”卡已撤掉
+  // （v1.3.9）：Rex 不接受从 relatedItems 点进来的 albumList，会把它硬
+  // 渲染成一部视频的详情页，所以相关行里放列表入口走不通。
   try {
     var mSlug = String(d.model || "").trim().toLowerCase();
     if (mSlug) {
       var mCat = await getJson(b + "/catalog?model=" + encodeURIComponent(mSlug) + "&page=1");
       if (mCat && Array.isArray(mCat.items) && mCat.items.length) {
         var rel = [];
-        var total = mCat.total || mCat.items.length;
-        rel.push({
-          id: "model:" + mSlug, type: "url", link: "model:" + mSlug,
-          title: "查看全部 ›", subtitle: "共 " + total + " 部",
-          posterPath: mCat.avatar || "", releaseDate: "",
-        });
-        for (var ri = 0; ri < mCat.items.length && rel.length < 10; ri++) {
+        for (var ri = 0; ri < mCat.items.length && rel.length < 9; ri++) {
           var rc = mCat.items[ri];
           if (String(rc.url || rc.id || "") === String(d.url || link)) continue;
           rel.push(toItem(rc));
