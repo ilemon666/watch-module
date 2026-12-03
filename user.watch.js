@@ -41,7 +41,7 @@
 //    真正的修法是模特分区条目改 type:"url"。link 和裸词兜底留着，无害。）
 //    “团队”栏标题是 Rex 固定的（指南里只有 genreTitle，没有 peoples 标题
 //    字段），模块改不了。
-// v1.3.10（2026-12-03）：分类最前面加一张“<模特> 的全部作品”（他问能不能
+// v1.4.0（2026-12-03）：分类最前面加一张“<模特> 的全部作品”（他问能不能
 //   加到分类里）。点它走 loadDetail("model:<slug>") 回她的全部作品页。
 //   这条路跟 v1.3.8 的 relatedItems 卡不一样：分类导航是列表语境，Rex
 //   点分类是去打开一个列表页，所以 albumList 有机会正常渲染成列表；
@@ -112,7 +112,7 @@
 var WidgetMetadata = {
   id: "user.watch",
   title: "Watch",
-  version: "1.3.10",
+  version: "1.4.0",
   requiredVersion: "0.0.7",
   description: "影片目录 + 点播",
   globalParams: [
@@ -363,7 +363,7 @@ async function loadDetail(link) {
       return { id: String(t), title: String(t) };
     });
   }
-  // v1.3.10：分类最前面加一张“<模特> 的全部作品”，点它进她的作品页
+  // v1.4.0：分类最前面加一张“<模特> 的全部作品”，点它进她的作品页
   // （见文件头注释：分类导航是列表语境，跟 relatedItems 卡那条路不一样）。
   var gSlug = String(d.model || "").trim().toLowerCase();
   if (gSlug) {
