@@ -41,6 +41,10 @@
 //    真正的修法是模特分区条目改 type:"url"。link 和裸词兜底留着，无害。）
 //    “团队”栏标题是 Rex 固定的（指南里只有 genreTitle，没有 peoples 标题
 //    字段），模块改不了。
+// v1.3.7（2026-12-03）：删掉「影片」和「模特」两个分区，只剩最新更新 +
+//   评分最高。他说删了写真后影片和最新重复了（目录全是影片，films 的过滤
+//   等于没过滤），模特栏也可以删；详情页里的「团队」模特显示不动，头像
+//   照样显示，点头像一样进她的作品页。
 // v1.3.6（2026-12-03）：列表和详情的副标题都改回完整日期（带年份），他说
 //   “下面显示也都加上年份吧”——之前 v1.3.0 为防截断把日期缩成 MM-DD，现在
 //   改回“模特 · YYYY-MM-DD”。缩日期的那个函数删掉，不再用。
@@ -86,7 +90,7 @@
 var WidgetMetadata = {
   id: "user.watch",
   title: "Watch",
-  version: "1.3.6",
+  version: "1.3.7",
   requiredVersion: "0.0.7",
   description: "影片目录 + 点播",
   globalParams: [
@@ -123,28 +127,6 @@ var WidgetMetadata = {
           { title: "2021", value: "2021" },
           { title: "2020", value: "2020" },
         ] },
-      ],
-    },
-    {
-      id: "films", title: "影片", functionName: "loadFilms", cacheDuration: 21600,
-      params: [
-        { name: "page", title: "页码", type: "page" },
-        { name: "period", title: "年份", type: "enumeration", value: "latest", enumOptions: [
-          { title: "最新", value: "latest" },
-          { title: "2026", value: "2026" },
-          { title: "2025", value: "2025" },
-          { title: "2024", value: "2024" },
-          { title: "2023", value: "2023" },
-          { title: "2022", value: "2022" },
-          { title: "2021", value: "2021" },
-          { title: "2020", value: "2020" },
-        ] },
-      ],
-    },
-    {
-      id: "models", title: "模特", functionName: "loadModels", cacheDuration: 86400,
-      params: [
-        { name: "page", title: "页码", type: "page" },
       ],
     },
     { id: "loadResource", title: "播放资源", functionName: "loadResource", type: "stream", cacheDuration: 10 },
@@ -206,8 +188,9 @@ async function getJson(url) {
   return d;
 }
 
-// 3 个分区共用一个加载器，只换 section；各模块的 functionName 不同，
-// 客户端才会把它们当成 3 个单独的行显示。
+// 2 个分区共用一个加载器，只换 section；各模块的 functionName 不同，
+// 客户端才会把它们当成 2 个单独的行显示。
+// v1.3.7：只剩最新和评分最高两个分区（影片、模特已删）。
 // v1.3.5：三个影片分区都加了年份筛选（period，latest 或 YYYY），跟 spade 一样；
 // 模特目录是人不是片，不加。
 async function loadSection(params, section) {
@@ -229,35 +212,6 @@ async function loadLatest(params) {
 
 async function loadTopRated(params) {
   return loadSection(params, "top");
-}
-
-async function loadFilms(params) {
-  return loadSection(params, "films");
-}
-
-// 模特目录（v1.2.0）：官网 654 人，人气排序，20 人一页；点人进她的作品页。
-// v1.3.2：条目 type 必须是 "url" 不能是 "person"——17:41 真机实测，
-// type:"person" 的条目点下去 Rex 直接开自带人物页（只用条目自身字段渲染），
-// 不调 loadDetail。改成 url 卡后点下去调 loadDetail("model:<slug>")，
-// 回 albumList+childItems（官方音乐 demo 的 albumList 卡就是这个做法）。
-async function loadModels(params) {
-  var b = base(params);
-  try { Widget.storage.set("serviceBase", b); } catch (e) {}
-  var page = parseInt(params.page || "1", 10);
-  if (isNaN(page) || page < 1) page = 1;
-  var d = await getJson(b + "/models?sort=popular&page=" + page);
-  if (!Array.isArray(d.items)) throw new Error("服务没给模特目录");
-  if (!d.items.length) throw new Error("模特目录下暂无内容");
-  return d.items.map(function (m) {
-    var sub = (m.country || "") + (m.year ? " · " + m.year : "")
-      + (m.maxDate ? " · 最近 " + m.maxDate : "");
-    return {
-      id: "model:" + m.slug, type: "url",
-      link: "model:" + m.slug, title: m.name || m.slug, name: m.name || m.slug,
-      subtitle: sub, description: sub,
-      avatar: m.avatar || "", avatarUrl: m.avatar || "", posterPath: m.avatar || "",
-    };
-  });
 }
 
 // 失败占位卡（v1.1.0，抄 Catpaw 的做法）：/stream 没给流的时候，
