@@ -82,7 +82,7 @@
 var WidgetMetadata = {
   id: "user.watch",
   title: "Watch",
-  version: "1.3.4",
+  version: "1.3.5",
   requiredVersion: "0.0.7",
   description: "影片目录 + 点播",
   globalParams: [
@@ -93,18 +93,48 @@ var WidgetMetadata = {
       id: "latest", title: "最新更新", functionName: "loadLatest", cacheDuration: 21600,
       params: [
         { name: "page", title: "页码", type: "page" },
+        { name: "period", title: "年份", type: "enumeration", value: "latest", enumOptions: [
+          { title: "最新", value: "latest" },
+          { title: "2026", value: "2026" },
+          { title: "2025", value: "2025" },
+          { title: "2024", value: "2024" },
+          { title: "2023", value: "2023" },
+          { title: "2022", value: "2022" },
+          { title: "2021", value: "2021" },
+          { title: "2020", value: "2020" },
+        ] },
       ],
     },
     {
       id: "top_rated", title: "评分最高", functionName: "loadTopRated", cacheDuration: 86400,
       params: [
         { name: "page", title: "页码", type: "page" },
+        { name: "period", title: "年份", type: "enumeration", value: "latest", enumOptions: [
+          { title: "最新", value: "latest" },
+          { title: "2026", value: "2026" },
+          { title: "2025", value: "2025" },
+          { title: "2024", value: "2024" },
+          { title: "2023", value: "2023" },
+          { title: "2022", value: "2022" },
+          { title: "2021", value: "2021" },
+          { title: "2020", value: "2020" },
+        ] },
       ],
     },
     {
       id: "films", title: "影片", functionName: "loadFilms", cacheDuration: 21600,
       params: [
         { name: "page", title: "页码", type: "page" },
+        { name: "period", title: "年份", type: "enumeration", value: "latest", enumOptions: [
+          { title: "最新", value: "latest" },
+          { title: "2026", value: "2026" },
+          { title: "2025", value: "2025" },
+          { title: "2024", value: "2024" },
+          { title: "2023", value: "2023" },
+          { title: "2022", value: "2022" },
+          { title: "2021", value: "2021" },
+          { title: "2020", value: "2020" },
+        ] },
       ],
     },
     {
@@ -180,13 +210,15 @@ async function getJson(url) {
 
 // 3 个分区共用一个加载器，只换 section；各模块的 functionName 不同，
 // 客户端才会把它们当成 3 个单独的行显示。
-// v1.3.4：写真分区已删（他说 Rex 里只要影片），对应的加载函数一并去掉。
+// v1.3.5：三个影片分区都加了年份筛选（period，latest 或 YYYY），跟 spade 一样；
+// 模特目录是人不是片，不加。
 async function loadSection(params, section) {
   var b = base(params);
   try { Widget.storage.set("serviceBase", b); } catch (e) {}
   var page = parseInt(params.page || "1", 10);
   if (isNaN(page) || page < 1) page = 1;
-  var url = b + "/catalog?section=" + encodeURIComponent(section) + "&page=" + page;
+  var period = String(params.period || "latest");
+  var url = b + "/catalog?section=" + encodeURIComponent(section) + "&period=" + encodeURIComponent(period) + "&page=" + page;
   var d = await getJson(url);
   if (!Array.isArray(d.items)) throw new Error("服务没给目录");
   if (!d.items.length) throw new Error("这一分区下暂无内容");
