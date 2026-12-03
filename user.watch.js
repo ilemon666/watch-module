@@ -82,7 +82,7 @@
 var WidgetMetadata = {
   id: "user.watch",
   title: "Watch",
-  version: "1.3.3",
+  version: "1.3.4",
   requiredVersion: "0.0.7",
   description: "影片目录 + 点播",
   globalParams: [
@@ -103,12 +103,6 @@ var WidgetMetadata = {
     },
     {
       id: "films", title: "影片", functionName: "loadFilms", cacheDuration: 21600,
-      params: [
-        { name: "page", title: "页码", type: "page" },
-      ],
-    },
-    {
-      id: "galleries", title: "写真", functionName: "loadGalleries", cacheDuration: 21600,
       params: [
         { name: "page", title: "页码", type: "page" },
       ],
@@ -184,8 +178,9 @@ async function getJson(url) {
   return d;
 }
 
-// 4 个分区共用一个加载器，只换 section；各模块的 functionName 不同，
-// 客户端才会把它们当成 4 个单独的行显示。
+// 3 个分区共用一个加载器，只换 section；各模块的 functionName 不同，
+// 客户端才会把它们当成 3 个单独的行显示。
+// v1.3.4：写真分区已删（他说 Rex 里只要影片），对应的加载函数一并去掉。
 async function loadSection(params, section) {
   var b = base(params);
   try { Widget.storage.set("serviceBase", b); } catch (e) {}
@@ -208,10 +203,6 @@ async function loadTopRated(params) {
 
 async function loadFilms(params) {
   return loadSection(params, "films");
-}
-
-async function loadGalleries(params) {
-  return loadSection(params, "galleries");
 }
 
 // 模特目录（v1.2.0）：官网 654 人，人气排序，20 人一页；点人进她的作品页。
